@@ -111,6 +111,43 @@ export async function decryptCacheBufferWeb(dekBytes, cacheIvHex, suffixByte, en
   return new Uint8Array(plain);
 }
 
+export async function encryptCacheBufferWeb(dekBytes, cacheIvHex, suffixByte, plainBytes) {
+  const iv = hexToBytes(cacheIvHex);
+  iv[15] = (iv[15] ^ (suffixByte & 0xff)) & 0xff;
+  const key = await getCachedKey(dekBytes, { name: 'AES-CTR' }, ['encrypt']);
+  const pt = plainBytes instanceof Uint8Array ? plainBytes : new Uint8Array(plainBytes);
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-CTR', counter: iv, length: 128 }, key, pt);
+  return new Uint8Array(cipher);
+}
+
+export function detectImageMime(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (u8.length < 12) return null;
+  // RIFF....WEBP
+  if (
+    u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 &&
+    u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  // JPEG: FF D8 FF
+  if (u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // PNG: 89 50 4E 47
+  if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4e && u8[3] === 0x47) {
+    return 'image/png';
+  }
+  // GIF87a / GIF89a
+  if (
+    u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x38 &&
+    (u8[4] === 0x37 || u8[4] === 0x39) && u8[5] === 0x61
+  ) {
+    return 'image/gif';
+  }
+  return null;
+}
+
 /**
  * Đóng gói chuỗi nhạy cảm đúng định dạng Desktop: `enc:<ivHex24>:<tagHex32>:<cipherBase64>`.
  * Hỗ trợ `deterministicSeed` (HMAC-SHA256[0..12]) cho Tag vùng ẩn chống trùng.

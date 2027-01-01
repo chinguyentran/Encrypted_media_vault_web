@@ -286,11 +286,13 @@ body.reduced-motion * { transition: none !important; animation: none !important;
 .hero-shortcut-card.is-featured .sc-desc { color: rgba(255, 255, 255, 0.88); }
 .sc-avatars { display: flex; align-items: center; flex-shrink: 0; }
 .sc-avatar {
-  width: 34px; height: 34px; border-radius: 50%; object-fit: cover;
+  position: relative; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; overflow: hidden;
   border: 2px solid #fff; margin-left: -10px; background: var(--accent-soft);
   display: inline-flex; align-items: center; justify-content: center;
 }
 .sc-avatar:first-child { margin-left: 0; }
+.sc-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 200ms; }
+.sc-avatar img.is-loaded { opacity: 1; }
 .sc-copy { min-width: 0; flex: 1; }
 .sc-title { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-desc { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
@@ -382,8 +384,20 @@ body.reduced-motion * { transition: none !important; animation: none !important;
 }
 .media-card:hover { transform: translateY(-2px); border-color: var(--accent); }
 .media-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
-.card-thumb-wrap { position: relative; aspect-ratio: 16 / 10; background: #141221; overflow: hidden; }
-.card-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 220ms; }
+.card-thumb-wrap {
+  position: relative; aspect-ratio: 16 / 10; overflow: hidden;
+  background: linear-gradient(145deg, #1b182b 0%, #12101d 100%);
+}
+.card-thumb-ph {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: rgba(255, 255, 255, 0.28); pointer-events: none; transition: opacity 180ms;
+}
+.media-card.thumb-ready .card-thumb-ph,
+.card-thumb-wrap:has(img.is-loaded) .card-thumb-ph { opacity: 0; }
+.card-thumb-wrap img {
+  position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block;
+  opacity: 0; transition: opacity 220ms;
+}
 .card-thumb-wrap img.is-loaded { opacity: 1; }
 .card-check {
   position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; z-index: 3;
@@ -391,7 +405,7 @@ body.reduced-motion * { transition: none !important; animation: none !important;
 }
 .media-card:hover .card-check, .media-card.selected .card-check, .content-area.selecting .card-check { opacity: 1; }
 .card-more, .card-star-btn {
-  position: absolute; top: 7px; right: 7px; width: 26px; height: 26px; border-radius: 50%;
+  position: absolute; top: 7px; right: 7px; width: 26px; height: 26px; border-radius: 50%; z-index: 3;
   border: 0; background: rgba(12, 11, 20, 0.72); color: #fff;
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: opacity 120ms;
 }
@@ -399,10 +413,10 @@ body.reduced-motion * { transition: none !important; animation: none !important;
 .card-star-btn.is-fav { opacity: 1; color: #fbbf24; }
 .media-card:hover .card-more, .media-card:hover .card-star-btn { opacity: 1; }
 .card-badge {
-  position: absolute; bottom: 7px; right: 7px; padding: 2px 7px; border-radius: 6px;
+  position: absolute; bottom: 7px; right: 7px; padding: 2px 7px; border-radius: 6px; z-index: 2;
   background: rgba(12, 11, 20, 0.78); color: #fff; font-size: 10.5px; font-weight: 700;
 }
-.card-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, 0.2); }
+.card-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 2; background: rgba(255, 255, 255, 0.2); }
 .card-progress-fill { height: 100%; background: var(--accent); }
 .card-body { padding: 9px 11px; }
 .card-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

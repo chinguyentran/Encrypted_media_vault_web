@@ -16,6 +16,7 @@ const cryptoKeyCache = new Map();
 const blockCache = new Map(); // key -> { bytes: Uint8Array, isHidden: boolean }
 const inflightBlocks = new Map(); // key -> Promise<Uint8Array>
 let currentAccessToken = '';
+let currentUserEmail = '';
 
 function hexToBytes(hex) {
   const clean = String(hex || '');
@@ -58,9 +59,17 @@ function putBlockToLru(cacheKey, bytes, isHidden) {
 }
 
 function getSortedReplicas(chunks, chunkIndex) {
+  const email = currentUserEmail;
   return chunks
     .filter((x) => Number(x.chunk_index) === chunkIndex && x.drive_file_id)
-    .sort((a, b) => Number(a.replica_slot || 0) - Number(b.replica_slot || 0));
+    .sort((a, b) => {
+      if (email) {
+        const aMatch = String(a.account_email || '').trim().toLowerCase() === email ? 0 : 1;
+        const bMatch = String(b.account_email || '').trim().toLowerCase() === email ? 0 : 1;
+        if (aMatch !== bMatch) return aMatch - bMatch;
+      }
+      return Number(a.replica_slot || 0) - Number(b.replica_slot || 0);
+    });
 }
 
 async function fetchCipherWithMirrorFailover(replicas, startInChunk, endInChunk) {
@@ -68,7 +77,7 @@ async function fetchCipherWithMirrorFailover(replicas, startInChunk, endInChunk)
   for (const rep of replicas) {
     try {
       const driveRes = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(rep.drive_file_id)}?alt=media`,
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(rep.drive_file_id)}?alt=media&supportsAllDrives=true`,
         {
           headers: {
             Authorization: `Bearer ${currentAccessToken}`,
@@ -169,6 +178,8 @@ self.addEventListener('message', (ev) => {
   const msg = ev.data || {};
   if (msg.type === 'SET_TOKEN') {
     currentAccessToken = String(msg.accessToken || '');
+  } else if (msg.type === 'SET_USER_EMAIL') {
+    currentUserEmail = String(msg.email || '').trim().toLowerCase();
   } else if (msg.type === 'REGISTER_STREAM' && msg.objectId) {
     streamRegistry.set(msg.objectId, {
       media: msg.media,
@@ -187,6 +198,7 @@ self.addEventListener('message', (ev) => {
     blockCache.clear();
   } else if (msg.type === 'WIPE_KEYS') {
     currentAccessToken = '';
+    currentUserEmail = '';
     streamRegistry.clear();
     cryptoKeyCache.clear();
     blockCache.clear();

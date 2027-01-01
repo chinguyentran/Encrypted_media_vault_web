@@ -11,13 +11,17 @@ import { hexToBytes, unsealStringWeb, unwrapPrivateSlotWeb } from './crypto-web.
 import {
   clearAllWebCaches,
   createThumbObserver,
+  discoverDriveThumbMap,
   downloadDecryptedFileWeb,
+  extractVideoPosterThumb,
   findAndLoadCloudCatalog,
   getCachedThumbUrl,
+  getThumbDiagnostics,
   loadDecryptedThumbUrl,
   revokeAllThumbUrls,
   revokeHiddenThumbUrls,
   saveCloudCatalogToDrive,
+  summarizeCatalogThumbs,
 } from './drive-web.js';
 import { createWebGachaController } from './gacha-web.js';
 import { icon } from './icons-web.js';
@@ -190,16 +194,28 @@ const thumbObserver = createThumbObserver({
     await registerSwStream(media, dekHex);
     img.src = `/sw-image/${encodeURIComponent(media.object_id)}`;
     img.classList.add('is-loaded');
+    return true;
+  },
+  onFallbackVideo: async (_img, media, dekHex, isVisible) => {
+    if (!isVisible?.()) return null;
+    return extractVideoPosterThumb({ media, dekHex, registerSwStream });
   },
 });
 
 function loadThumbIntoEl(img, file) {
   const dekHex = store.getMediaDekHex(file);
-  if (!dekHex || !state.accessToken || !file?.thumb_drive_file_id) return;
+  if (!dekHex || !file?.object_id) return;
   loadDecryptedThumbUrl(state.accessToken, file, dekHex).then((url) => {
     if (url && img.isConnected) {
       img.src = url;
       img.classList.add('is-loaded');
+    } else if (!url && img.isConnected && file.media_kind === 'VIDEO') {
+      extractVideoPosterThumb({ media: file, dekHex, registerSwStream }).then((pUrl) => {
+        if (pUrl && img.isConnected) {
+          img.src = pUrl;
+          img.classList.add('is-loaded');
+        }
+      });
     }
   });
 }
@@ -213,7 +229,9 @@ async function downloadOriginalFile(file) {
       state.accessToken,
       file,
       store.chunksByObj.get(file.object_id) || [],
-      dekHex
+      dekHex,
+      null,
+      state.me?.user?.email || ''
     );
     showToast('Đã tải xong bản gốc');
   } catch (err) {
@@ -228,6 +246,9 @@ async function syncCloudCatalog({ forceNetwork = false } = {}) {
     const tokRes = await apiJson('/api/oauth/token');
     state.accessToken = tokRes.accessToken;
     sendSw({ type: 'SET_TOKEN', accessToken: state.accessToken });
+    if (state.me?.user?.email) {
+      sendSw({ type: 'SET_USER_EMAIL', email: state.me.user.email });
+    }
     const loaded = await findAndLoadCloudCatalog(state.accessToken, { forceNetwork });
     if (!loaded) {
       if (meter) meter.textContent = 'Chưa có danh mục Cloud';
@@ -240,8 +261,17 @@ async function syncCloudCatalog({ forceNetwork = false } = {}) {
     });
     const st = store.getExploreSummary().stats;
     if (meter) meter.textContent = `${st.totalFiles.toLocaleString('vi-VN')} tệp · ${formatBytes(st.totalBytes)}`;
+    const diag = summarizeCatalogThumbs(Array.from(store.mediaById.values()), state.me?.user?.email || '');
+    console.info('[EMV-Thumb]', diag);
     renderCurrentSpace();
     gachaCtrl.refresh();
+    if (diag.missingThumbId > 0) {
+      discoverDriveThumbMap(state.accessToken).then((map) => {
+        if (map.size > 0) {
+          thumbObserver.observe(document.getElementById('app-shell'));
+        }
+      });
+    }
     if (forceNetwork) showToast(loaded.fromCache ? 'Dữ liệu đã mới nhất' : 'Đã đồng bộ danh mục Drive');
   } catch (err) {
     if (meter) meter.textContent = 'Chưa kết nối Drive';
@@ -516,9 +546,10 @@ function cardHtml(f) {
   const sel = state.selectedIds.has(f.file_id);
   const cached = getCachedThumbUrl(f);
   const pct = f.duration_sec && f.resume_position_sec ? Math.min(100, Math.round((f.resume_position_sec / f.duration_sec) * 100)) : 0;
-  return `<div class="media-card ${sel ? 'selected' : ''}" data-fid="${f.file_id}" data-thumb-oid="${escapeHtml(f.object_id)}">
+  return `<div class="media-card ${sel ? 'selected' : ''} ${cached ? 'thumb-ready' : ''}" data-fid="${f.file_id}" data-thumb-oid="${escapeHtml(f.object_id)}">
     <div class="card-thumb-wrap">
-      <img data-thumb-img="1" src="${escapeHtml(cached)}" class="${cached ? 'is-loaded' : ''}" loading="lazy" decoding="async" alt="" />
+      <div class="card-thumb-ph" aria-hidden="true">${icon(f.media_kind === 'VIDEO' ? 'video' : 'image', 28)}</div>
+      <img data-thumb-img="1" ${cached ? `src="${escapeHtml(cached)}"` : ''} class="${cached ? 'is-loaded' : ''}" loading="lazy" decoding="async" alt="" />
       <input type="checkbox" class="card-check" ${sel ? 'checked' : ''} aria-label="Chọn" />
       <button type="button" class="card-star-btn ${f.is_favorite ? 'is-fav' : ''}" data-act="fav" title="Yêu thích">${icon(f.is_favorite ? 'starFill' : 'star', 13)}</button>
       <button type="button" class="card-more" data-act="more" title="Tùy chọn">${icon('more', 14)}</button>
@@ -535,9 +566,9 @@ function cardHtml(f) {
 function rowHtml(f) {
   const sel = state.selectedIds.has(f.file_id);
   const cached = getCachedThumbUrl(f);
-  return `<div class="file-row ${sel ? 'selected' : ''}" data-fid="${f.file_id}" data-thumb-oid="${escapeHtml(f.object_id)}">
+  return `<div class="file-row ${sel ? 'selected' : ''} ${cached ? 'thumb-ready' : ''}" data-fid="${f.file_id}" data-thumb-oid="${escapeHtml(f.object_id)}">
     <input type="checkbox" class="card-check" ${sel ? 'checked' : ''} />
-    <img data-thumb-img="1" src="${escapeHtml(cached)}" class="${cached ? 'is-loaded' : ''}" alt="" />
+    <img data-thumb-img="1" ${cached ? `src="${escapeHtml(cached)}"` : ''} class="${cached ? 'is-loaded' : ''}" alt="" />
     <div class="row-name" title="${escapeHtml(f.display_name)}">${f.is_favorite ? '★ ' : ''}${escapeHtml(f.display_name)}</div>
     <div>${f.media_kind === 'VIDEO' ? formatDuration(f.duration_sec) : 'Ảnh'}</div>
     <div>${formatBytes(f.original_size)}</div>
@@ -663,12 +694,12 @@ function renderExploreSpace() {
   const viewedItems = filter === 'VIDEO' ? sum.recentViewedVideos : filter === 'IMAGE' ? sum.recentViewedImages : sum.recentViewed;
 
   const avatarStack = (list, fallbackIco) => {
-    const srcList = list.slice(0, 3);
+    const srcList = list.slice(0, 3).filter(Boolean);
     if (!srcList.length) return `<div class="sc-avatars"><span class="sc-avatar">${icon(fallbackIco, 15)}</span></div>`;
     return `<div class="sc-avatars">${srcList
       .map((f) => {
-        const c = f ? getCachedThumbUrl(f) : '';
-        return c ? `<img class="sc-avatar" src="${escapeHtml(c)}" alt="" />` : `<span class="sc-avatar">${icon(fallbackIco, 14)}</span>`;
+        const c = getCachedThumbUrl(f);
+        return `<span class="sc-avatar ${c ? 'thumb-ready' : ''}" data-thumb-oid="${escapeHtml(f.object_id)}">${icon(fallbackIco, 14)}<img data-thumb-img="1" ${c ? `src="${escapeHtml(c)}"` : ''} class="${c ? 'is-loaded' : ''}" alt="" /></span>`;
       })
       .join('')}</div>`;
   };
@@ -1387,13 +1418,37 @@ async function renderSettingsSpace() {
     body.querySelector('#st-motion')?.addEventListener('click', () => { const cur = loadUiPrefs(); applyUiPrefs(saveUiPrefs({ reducedMotion: cur.reducedMotion === 'on' ? 'system' : 'on' })); renderSettingsSpace(); });
   } else if (t === 'playback') {
     titleEl.textContent = 'Phát Video & Bộ nhớ đệm';
+    const d = getThumbDiagnostics();
     body.innerHTML = `<div class="panel stack">
       <div class="panel-head"><div><strong>Bộ nhớ đệm mã hóa (IndexedDB &amp; RAM)</strong><div style="font-size:12px;color:var(--muted)">Lưu nguyên bản mã hóa catalog &amp; ảnh bìa để mở tức thì.</div></div><button id="st-clear-cache" type="button" class="btn btn-sm btn-danger">Xóa toàn bộ bộ đệm</button></div>
+    </div>
+    <div class="panel stack" style="margin-top:12px">
+      <div class="panel-head"><div><strong>Chẩn đoán Ảnh bìa (Thumbnail)</strong><div style="font-size:12px;color:var(--muted)">Kiểm tra trạng thái ảnh bìa đồng bộ từ Google Drive &amp; trích xuất tự động.</div></div><button id="st-rescan-thumbs" type="button" class="btn btn-sm btn-primary">Quét lại ảnh bìa từ Drive</button></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-lbl">Tổng tệp</div><div class="kpi-val">${d.totalMedia.toLocaleString('vi-VN')}</div></div>
+        <div class="kpi"><div class="kpi-lbl">Có trên Catalog</div><div class="kpi-val" style="color:var(--ok)">${d.withThumbId.toLocaleString('vi-VN')}</div></div>
+        <div class="kpi"><div class="kpi-lbl">Chưa đồng bộ</div><div class="kpi-val" style="color:var(--warn)">${d.missingThumbId.toLocaleString('vi-VN')}</div></div>
+        <div class="kpi"><div class="kpi-lbl">Tìm thấy / Trích xuất</div><div class="kpi-val">${(d.discoveredOnDrive + d.generatedFromVideo).toLocaleString('vi-VN')}</div></div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.6">
+        Đã tải từ Drive: <strong>${d.loadedFromDrive}</strong> · Từ bộ đệm: <strong>${d.loadedFromIdb}</strong> · Tự trích từ video: <strong>${d.generatedFromVideo}</strong> · Tài khoản Drive phụ: <strong>${d.otherAccountThumbs}</strong> · Lỗi tải/giải mã: <strong>${d.fetchFailed + d.decryptInvalid}</strong>${d.lastError ? ` · Lỗi gần nhất: <code>${escapeHtml(d.lastError)}</code>` : ''}
+      </div>
+      ${d.otherAccountThumbs > 0 ? '<div style="font-size:12px;color:#fbbf24">Lưu ý: Một số ảnh bìa nằm trên tài khoản Google Drive phụ nên tài khoản hiện tại không truy cập được.</div>' : ''}
+      ${d.missingThumbId > 0 ? '<div style="font-size:12px;color:var(--muted)">Gợi ý: Mở app PC (bỏ tạm dừng đồng bộ) để tự động tải ảnh bìa từ mới nhất về cũ nhất lên Drive.</div>' : ''}
     </div>`;
     body.querySelector('#st-clear-cache')?.addEventListener('click', async () => {
       await clearAllWebCaches();
       sendSw({ type: 'CLEAR_CACHE' });
       showToast('Đã xóa sạch bộ đệm trình duyệt');
+      renderSettingsSpace();
+    });
+    body.querySelector('#st-rescan-thumbs')?.addEventListener('click', async () => {
+      if (!state.accessToken) return showToast('Chưa kết nối Google Drive');
+      showToast('Đang quét ảnh bìa trên Google Drive...');
+      const map = await discoverDriveThumbMap(state.accessToken, { force: true });
+      thumbObserver.observe(document.getElementById('app-shell'));
+      showToast(`Tìm thấy ${map.size.toLocaleString('vi-VN')} ảnh bìa trên Drive`);
+      renderSettingsSpace();
     });
   } else if (t === 'security') {
     titleEl.textContent = 'Bảo mật & Riêng tư';
@@ -1887,6 +1942,9 @@ async function boot() {
   if (state.layout === 'list') {
     $('btn-layout-list')?.classList.add('active');
     $('btn-layout-grid')?.classList.remove('active');
+  }
+  if (me.user?.email) {
+    sendSw({ type: 'SET_USER_EMAIL', email: me.user.email });
   }
   renderCurrentSpace();
   syncCloudCatalog({ forceNetwork: false });
