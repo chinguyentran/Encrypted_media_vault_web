@@ -1,11 +1,20 @@
 /**
- * @fileoverview Service Worker giả lập HTTP 206 Range Streaming giải mã AES-256-CTR trực tiếp từ Google Drive.
- * 0 byte video/ảnh đi qua Vercel; khóa DEK chỉ nằm trên RAM Service Worker và bị xóa sạch khi nhận WIPE_KEYS.
+ * @fileoverview Service Worker giả lập HTTP 206 Range Streaming giải mã AES-256-CTR trực tiếp từ Google Drive:
+ * - CryptoKey cache trên RAM (giảm chi phí importKey mỗi Range request)
+ * - Aligned 2 MB Block RAM LRU Cache (tối đa 16 block = 32 MB) + Singleflight coalescing
+ * - Tự động Failover 2x Mirror (replica_slot 0 -> 1)
+ * - Hỗ trợ HEAD & xóa sạch khóa/cache vùng ẩn ngay khi nhận WIPE_HIDDEN_KEYS / WIPE_KEYS
  */
 
 const MOD_128 = 1n << 128n;
+const BLOCK_SIZE = 2 * 1024 * 1024; // 2 MB aligned block
+const MAX_CACHE_BLOCKS = 16; // tối đa 32 MB RAM
 const MAX_OPEN_WINDOW_BYTES = 4 * 1024 * 1024;
+
 const streamRegistry = new Map();
+const cryptoKeyCache = new Map();
+const blockCache = new Map(); // key -> { bytes: Uint8Array, isHidden: boolean }
+const inflightBlocks = new Map(); // key -> Promise<Uint8Array>
 let currentAccessToken = '';
 
 function hexToBytes(hex) {
@@ -15,64 +24,140 @@ function hexToBytes(hex) {
   return out;
 }
 
+function getCtrKey(dekHex) {
+  let p = cryptoKeyCache.get(dekHex);
+  if (!p) {
+    p = crypto.subtle.importKey('raw', hexToBytes(dekHex), { name: 'AES-CTR' }, false, ['decrypt']);
+    cryptoKeyCache.set(dekHex, p);
+    p.catch(() => cryptoKeyCache.delete(dekHex));
+  }
+  return p;
+}
+
 function deriveCounterIV(baseIvHex, alignedOffsetBig) {
   const baseCounter = BigInt('0x' + baseIvHex);
   const target = (baseCounter + alignedOffsetBig / 16n) % MOD_128;
   return hexToBytes(target.toString(16).padStart(32, '0'));
 }
 
-async function fetchAndDecryptRange(entry, globalStart, globalEnd) {
-  const { media, chunks, dekHex } = entry;
-  const chunkSize = Number(media.chunk_size || 52428800);
-  const dekBytes = hexToBytes(dekHex);
-  const key = await crypto.subtle.importKey('raw', dekBytes, { name: 'AES-CTR' }, false, ['decrypt']);
-  const firstChunk = Math.floor(globalStart / chunkSize);
-  const lastChunk = Math.floor(globalEnd / chunkSize);
+function getBlockFromLru(cacheKey) {
+  const hit = blockCache.get(cacheKey);
+  if (!hit) return null;
+  blockCache.delete(cacheKey);
+  blockCache.set(cacheKey, hit);
+  return hit.bytes;
+}
 
-  const parts = [];
-  for (let c = firstChunk; c <= lastChunk; c++) {
-    const chunkInfo = chunks.find((x) => Number(x.chunk_index) === c);
-    if (!chunkInfo?.drive_file_id) throw new Error(`MISSING_CHUNK_${c}`);
-    const origin = c * chunkSize;
-    const chunkLen = Math.min(chunkSize, Number(media.original_size) - origin);
-    const reqStartInChunk = Math.max(globalStart, origin) - origin;
-    const reqEndInChunk = Math.min(globalEnd, origin + chunkLen - 1) - origin;
+function putBlockToLru(cacheKey, bytes, isHidden) {
+  if (blockCache.has(cacheKey)) blockCache.delete(cacheKey);
+  while (blockCache.size >= MAX_CACHE_BLOCKS) {
+    const oldest = blockCache.keys().next().value;
+    blockCache.delete(oldest);
+  }
+  blockCache.set(cacheKey, { bytes, isHidden });
+}
 
-    const absStart = BigInt(origin + reqStartInChunk);
-    const skip = Number(absStart % 16n);
-    const alignedChunkStart = reqStartInChunk - skip;
-    const alignedAbsStart = absStart - BigInt(skip);
+function getSortedReplicas(chunks, chunkIndex) {
+  return chunks
+    .filter((x) => Number(x.chunk_index) === chunkIndex && x.drive_file_id)
+    .sort((a, b) => Number(a.replica_slot || 0) - Number(b.replica_slot || 0));
+}
 
-    const driveRes = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(chunkInfo.drive_file_id)}?alt=media`,
-      {
-        headers: {
-          Authorization: `Bearer ${currentAccessToken}`,
-          Range: `bytes=${alignedChunkStart}-${reqEndInChunk}`,
-        },
+async function fetchCipherWithMirrorFailover(replicas, startInChunk, endInChunk) {
+  let lastErr = null;
+  for (const rep of replicas) {
+    try {
+      const driveRes = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(rep.drive_file_id)}?alt=media`,
+        {
+          headers: {
+            Authorization: `Bearer ${currentAccessToken}`,
+            Range: `bytes=${startInChunk}-${endInChunk}`,
+          },
+        }
+      );
+      if (driveRes.ok || driveRes.status === 206) {
+        return new Uint8Array(await driveRes.arrayBuffer());
       }
-    );
-    if (!driveRes.ok && driveRes.status !== 206) {
-      throw new Error(`DRIVE_FETCH_${driveRes.status}`);
+      lastErr = new Error(`DRIVE_FETCH_${driveRes.status}`);
+    } catch (err) {
+      lastErr = err;
     }
-    const cipherBuf = await driveRes.arrayBuffer();
+  }
+  throw lastErr || new Error('MISSING_CHUNK_REPLICA');
+}
+
+async function fetchDecryptedBlock(entry, chunkIdx, blockIdx) {
+  const { media, chunks, dekHex, isHidden } = entry;
+  const cacheKey = `${media.object_id}:${chunkIdx}:${blockIdx}`;
+  const cached = getBlockFromLru(cacheKey);
+  if (cached) return cached;
+
+  const existing = inflightBlocks.get(cacheKey);
+  if (existing) return existing;
+
+  const p = (async () => {
+    const chunkSize = Number(media.chunk_size || 52428800);
+    const totalSize = Number(media.original_size || 0);
+    const origin = chunkIdx * chunkSize;
+    const chunkLen = Math.min(chunkSize, totalSize - origin);
+    const bStartInChunk = blockIdx * BLOCK_SIZE;
+    const bEndInChunk = Math.min(chunkLen - 1, bStartInChunk + BLOCK_SIZE - 1);
+
+    const replicas = getSortedReplicas(chunks, chunkIdx);
+    if (!replicas.length) throw new Error(`MISSING_CHUNK_${chunkIdx}`);
+
+    const cipherBytes = await fetchCipherWithMirrorFailover(replicas, bStartInChunk, bEndInChunk);
+    const key = await getCtrKey(dekHex);
+    const alignedAbsStart = BigInt(origin + bStartInChunk);
     const iv = deriveCounterIV(media.iv_hex, alignedAbsStart);
     const plainBuf = await crypto.subtle.decrypt(
       { name: 'AES-CTR', counter: iv, length: 128 },
       key,
-      cipherBuf
+      cipherBytes
     );
     const plain = new Uint8Array(plainBuf);
-    parts.push(skip > 0 ? plain.slice(skip) : plain);
+    putBlockToLru(cacheKey, plain, Boolean(isHidden));
+    return plain;
+  })();
+
+  inflightBlocks.set(cacheKey, p);
+  p.finally(() => inflightBlocks.delete(cacheKey));
+  return p;
+}
+
+async function readDecryptedRange(entry, globalStart, globalEnd) {
+  const { media } = entry;
+  const chunkSize = Number(media.chunk_size || 52428800);
+  const firstChunk = Math.floor(globalStart / chunkSize);
+  const lastChunk = Math.floor(globalEnd / chunkSize);
+
+  const slices = [];
+  for (let c = firstChunk; c <= lastChunk; c++) {
+    const origin = c * chunkSize;
+    const chunkLen = Math.min(chunkSize, Number(media.original_size) - origin);
+    const reqStart = Math.max(globalStart, origin) - origin;
+    const reqEnd = Math.min(globalEnd, origin + chunkLen - 1) - origin;
+
+    const firstBlock = Math.floor(reqStart / BLOCK_SIZE);
+    const lastBlock = Math.floor(reqEnd / BLOCK_SIZE);
+
+    for (let b = firstBlock; b <= lastBlock; b++) {
+      const blockPlain = await fetchDecryptedBlock(entry, c, b);
+      const bOrigin = b * BLOCK_SIZE;
+      const sliceFrom = Math.max(0, reqStart - bOrigin);
+      const sliceTo = Math.min(blockPlain.length, reqEnd - bOrigin + 1);
+      slices.push(blockPlain.subarray(sliceFrom, sliceTo));
+    }
   }
 
-  if (parts.length === 1) return parts[0];
-  const totalLen = parts.reduce((s, p) => s + p.length, 0);
+  if (slices.length === 1) return slices[0];
+  const totalLen = slices.reduce((s, p) => s + p.length, 0);
   const merged = new Uint8Array(totalLen);
   let pos = 0;
-  for (const p of parts) {
-    merged.set(p, pos);
-    pos += p.length;
+  for (const s of slices) {
+    merged.set(s, pos);
+    pos += s.length;
   }
   return merged;
 }
@@ -89,10 +174,23 @@ self.addEventListener('message', (ev) => {
       media: msg.media,
       chunks: msg.chunks || [],
       dekHex: msg.dekHex,
+      isHidden: Boolean(msg.isHidden),
     });
+  } else if (msg.type === 'WIPE_HIDDEN_KEYS') {
+    for (const [oid, entry] of streamRegistry.entries()) {
+      if (entry.isHidden) streamRegistry.delete(oid);
+    }
+    for (const [k, blk] of blockCache.entries()) {
+      if (blk.isHidden) blockCache.delete(k);
+    }
+  } else if (msg.type === 'CLEAR_CACHE') {
+    blockCache.clear();
   } else if (msg.type === 'WIPE_KEYS') {
     currentAccessToken = '';
     streamRegistry.clear();
+    cryptoKeyCache.clear();
+    blockCache.clear();
+    inflightBlocks.clear();
   }
 });
 
@@ -113,12 +211,28 @@ async function handleMediaRequest(req, objectId, isImage) {
     return new Response('Stream not registered or token expired', { status: 403 });
   }
   const totalSize = Number(entry.media.original_size || 0);
+  if (totalSize <= 0) {
+    return new Response('Empty media file', { status: 404 });
+  }
   const mimeType = entry.media.mime_type || (isImage ? 'image/jpeg' : 'video/mp4');
+
+  if (req.method === 'HEAD') {
+    return new Response(null, {
+      status: 200,
+      headers: {
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(totalSize),
+        'Content-Type': mimeType,
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
   const rangeHdr = req.headers.get('Range');
 
   try {
     if (isImage && !rangeHdr) {
-      const bytes = await fetchAndDecryptRange(entry, 0, totalSize - 1);
+      const bytes = await readDecryptedRange(entry, 0, totalSize - 1);
       return new Response(bytes, {
         status: 200,
         headers: {
@@ -147,7 +261,7 @@ async function handleMediaRequest(req, objectId, isImage) {
     if (start < 0 || start >= totalSize || end < start) {
       return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${totalSize}` } });
     }
-    const bytes = await fetchAndDecryptRange(entry, start, end);
+    const bytes = await readDecryptedRange(entry, start, end);
     return new Response(bytes, {
       status: 206,
       headers: {

@@ -3,123 +3,585 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Encrypted Media Vault — Web Cloud &amp; Admin</title>
-  <meta name="theme-color" content="#0c0d14" />
-  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="shortcut icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="apple-touch-icon" href="./favicon.svg" />
+  <title>Encrypted Media Vault</title>
+  <meta name="theme-color" content="#0c0b14" />
+  <link rel="icon" type="image/png" sizes="64x64" href="./assets/favicon-64.png" />
+  <link rel="shortcut icon" type="image/png" href="./assets/favicon-64.png" />
+  <link rel="apple-touch-icon" href="./assets/vault-logo.webp" />
   <link rel="stylesheet" href="./styles/app.css" />
   <script src="./vendor/argon2.umd.min.js" defer></script>
   <script type="module" src="./js/app.js"></script>
 </head>
 <body>
-  <!-- 1. MÀN HÌNH ĐĂNG NHẬP -->
+  <!-- 1. MÀN HÌNH ĐĂNG NHẬP GỌN SẠCH -->
   <section id="login-view" class="auth-wrap">
-    <div class="glass-card auth-card">
-      <div class="brand-dot">EMV</div>
-      <h1 class="auth-title">Encrypted Media Vault</h1>
-      <p class="auth-sub">Zero-Knowledge Web Vault &amp; Control Plane.<br/>Video &amp; ảnh giải mã trực tiếp trên trình duyệt — 0 byte đi qua Vercel.</p>
-      <div id="auth-error" class="auth-err hidden"></div>
-      <div style="text-align:left">
-        <label for="invite-input" style="font-size:11.5px;color:var(--muted);display:block;margin-bottom:4px">Mã mời (chỉ cần nếu Admin bật chế độ Invite-Only)</label>
-        <input id="invite-input" class="input" type="text" placeholder="EMV-XXXXXXXX (tùy chọn)" />
+    <div class="auth-card">
+      <div class="auth-emblem">
+        <div class="auth-ring" aria-hidden="true"></div>
+        <img class="auth-logo" src="./assets/vault-logo.webp" width="76" height="76" alt="Encrypted Media Vault" />
       </div>
-      <button id="btn-google-login" type="button" class="btn btn-primary" style="width:100%;padding:11px">Tiếp tục với Google</button>
-      <p style="margin:0;font-size:11px;color:var(--muted)">OAuth 2.0 + PKCE (S256) · HTTP 206 Service Worker Streaming</p>
+      <h1 class="auth-title">Encrypted Media Vault</h1>
+      <p class="auth-sub">Kho ảnh &amp; video cá nhân trên Google Drive</p>
+      <div id="auth-error" class="auth-err hidden" role="alert"></div>
+      <div id="invite-wrap" class="auth-invite hidden">
+        <label for="invite-input">Mã mời tham gia</label>
+        <input id="invite-input" class="input" type="text" placeholder="EMV-XXXXXXXX" autocomplete="off" />
+      </div>
+      <button id="btn-google-login" type="button" class="btn-google">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+        </svg>
+        <span>Đăng nhập bằng Google</span>
+      </button>
+      <div class="auth-foot">EMV Studio v2.0 · Created by <strong>Chi Nguyen Tran</strong></div>
     </div>
   </section>
 
   <!-- 2. TRẠNG THÁI CHỜ DUYỆT -->
   <section id="pending-view" class="auth-wrap hidden">
-    <div class="glass-card auth-card">
-      <div class="brand-dot">⏳</div>
+    <div class="auth-card">
+      <img class="auth-logo" src="./assets/vault-logo.webp" width="64" height="64" alt="EMV" />
       <h2 class="auth-title">Tài khoản đang chờ duyệt</h2>
-      <p class="auth-sub">Admin cần phê duyệt tài khoản của bạn trước khi truy cập kho dữ liệu. Vui lòng thử tải lại sau.</p>
+      <p class="auth-sub">Quản trị viên sẽ phê duyệt tài khoản của bạn sớm. Vui lòng tải lại sau.</p>
       <button id="btn-pending-logout" type="button" class="btn">Đăng xuất</button>
     </div>
   </section>
 
-  <!-- 3. KHÔNG GIAN CHÍNH -->
+  <!-- 3. MÀN CHE NHANH (STEALTH CURTAIN) -->
+  <section id="quick-curtain" class="curtain-overlay hidden" aria-label="Ghi chú nhanh">
+    <div class="curtain-window">
+      <div class="curtain-header">System Notes — Scratchpad</div>
+      <textarea class="curtain-textarea" placeholder="Ghi chú nhanh..."></textarea>
+    </div>
+  </section>
+
+  <!-- 4. KHÔNG GIAN LÀM VIỆC CHÍNH (ĐỒNG BỘ DESKTOP PC) -->
   <div id="app-shell" class="app-shell hidden">
-    <aside class="sidebar">
+    <div id="mobile-sb-backdrop" class="mobile-sb-backdrop hidden"></div>
+    <aside id="sidebar" class="sidebar">
       <div class="sb-brand">
-        <div class="sb-logo">EMV</div>
-        <div>
-          <div style="font-weight:800;font-size:14px">Media Vault</div>
-          <div style="font-size:10.5px;color:var(--muted)">Web Zero-Knowledge</div>
+        <img class="sb-logo-img" src="./assets/vault-logo.webp" width="34" height="34" alt="Media Vault" />
+        <div class="sb-brand-meta">
+          <div class="sb-app-name">Media Vault</div>
+          <div id="storage-meter" class="sb-quota">Đang kết nối Drive...</div>
         </div>
       </div>
-      <nav class="sb-nav">
-        <button type="button" class="nav-btn active" data-view="library">🗂 <span class="lbl">Thư viện</span></button>
-        <button type="button" class="nav-btn" data-view="private">🔒 <span class="lbl">Riêng tư</span></button>
-        <button type="button" class="nav-btn" data-view="gacha">🎁 <span class="lbl">Hòm Gacha</span></button>
-        <button type="button" class="nav-btn" data-view="account">👤 <span class="lbl">Tài khoản</span></button>
-        <button type="button" id="nav-admin" class="nav-btn hidden" data-view="admin">🛡 <span class="lbl">Quản trị viên</span></button>
+
+      <nav id="main-nav" class="sb-nav" aria-label="Điều hướng chính">
+        <button type="button" class="nav-btn active" data-main-tab="home"></button>
+        <button type="button" class="nav-btn" data-main-tab="library"></button>
+        <button type="button" class="nav-btn" data-main-tab="collections"></button>
+        <button type="button" id="nav-private" class="nav-btn" data-main-tab="private"></button>
+        <button type="button" class="nav-btn" data-main-tab="gacha"></button>
+        <button type="button" class="nav-btn" data-main-tab="trash"></button>
       </nav>
-      <button id="sb-profile-btn" type="button" class="sb-profile">
-        <div id="sb-avatar" class="avatar">U</div>
-        <div class="sb-meta" style="min-width:0">
-          <div id="sb-name" style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">User</div>
-          <div id="sb-role" style="font-size:10.5px;color:var(--muted)">USER</div>
-        </div>
-      </button>
+
+      <div class="sb-foot">
+        <button type="button" id="btn-curtain" class="sb-util-btn" title="Che nhanh màn hình (`) — nhấn Esc để thoát"></button>
+        <button type="button" id="btn-quick-lock" class="sb-util-btn hidden" title="Khóa nhanh ứng dụng bằng PIN 6 số"></button>
+        <button type="button" id="btn-open-settings" class="nav-btn sb-settings-btn" data-main-tab="settings"></button>
+        <button type="button" id="sb-profile-btn" class="sb-profile" title="Tài khoản &amp; Phân quyền">
+          <div id="sb-avatar" class="avatar">U</div>
+          <div class="sb-meta">
+            <div id="sb-name" class="sb-name">User</div>
+            <div id="sb-role" class="sb-role">USER</div>
+          </div>
+          <span id="sb-status-dot" class="sp-dot"></span>
+        </button>
+      </div>
     </aside>
 
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <h2 id="view-title" class="topbar-title">Thư viện</h2>
-          <span id="catalog-status" class="badge">Đang đồng bộ...</span>
+          <button type="button" id="btn-toggle-sidebar" class="tb-icon-btn" title="Thu gọn / Mở thanh bên" aria-label="Thanh bên"></button>
+          <span class="header-accent-bar" aria-hidden="true"></span>
+          <div class="header-title-stack">
+            <h2 id="view-title" class="topbar-title">Trang chủ</h2>
+            <div id="view-subtitle" class="topbar-sub">Tổng quan kho lưu trữ</div>
+          </div>
         </div>
-        <div class="topbar-tools">
-          <input id="search-box" class="input" style="width:190px;padding:6px 11px" type="text" placeholder="Tìm tệp..." />
-          <button id="btn-sync-catalog" type="button" class="btn btn-sm">🔄 Làm mới</button>
-          <button id="btn-theme-toggle" type="button" class="btn btn-sm">🌙</button>
+
+        <div class="topbar-center">
+          <div id="search-wrap" class="search-wrap">
+            <span id="search-ico" class="search-ico"></span>
+            <input id="search-input" type="text" placeholder="Tìm tệp, thư mục..." aria-label="Tìm kiếm" />
+            <button type="button" id="btn-clear-search" class="btn-clear-search hidden" aria-label="Xóa tìm kiếm">✕</button>
+            <button type="button" id="btn-toggle-filters" class="btn-mini-round" title="Bộ lọc nâng cao" aria-label="Bộ lọc"></button>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="new-menu-wrap">
+            <button type="button" id="btn-new-menu" class="btn btn-primary btn-sm"></button>
+            <div id="new-menu" class="pop-menu hidden">
+              <button type="button" class="pop-item" data-new-act="folder">Thư mục mới</button>
+              <button type="button" class="pop-item" data-new-act="playlist">Playlist mới</button>
+              <button type="button" class="pop-item" data-new-act="tag">Thẻ (Tag) mới</button>
+            </div>
+          </div>
+          <button type="button" id="btn-sync-catalog" class="hdr-pill-btn" title="Đồng bộ danh mục Google Drive"></button>
+          <button type="button" id="btn-glass-popover" class="hdr-pill-btn" data-glass-trigger="1" title="Tùy chỉnh Liquid Glass"></button>
+          <button type="button" id="btn-theme-toggle" class="tb-icon-btn" title="Chuyển nhanh Sáng / Tối" aria-label="Sáng tối"></button>
         </div>
       </header>
-      <main id="main-content" class="content"></main>
-    </div>
-  </div>
 
-  <!-- 4. MODAL TRÌNH PHÁT / XEM ẢNH -->
-  <div id="media-modal" class="modal-bg hidden" role="dialog" aria-modal="true">
-    <div class="glass-card modal-card player-card">
-      <div class="panel-head">
-        <strong id="media-modal-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Đang phát</strong>
-        <button id="btn-close-media" type="button" class="btn btn-sm">Đóng</button>
+      <div id="filter-drawer" class="filter-drawer hidden">
+        <label class="filter-group"><span>Chất lượng:</span>
+          <select id="filter-res" class="mini-select">
+            <option value="">Tất cả</option>
+            <option value="2160">4K (2160p+)</option>
+            <option value="1080">Full HD (1080p+)</option>
+            <option value="720">HD (720p+)</option>
+          </select>
+        </label>
+        <label class="filter-group"><span>Bảo vệ:</span>
+          <select id="filter-mirror" class="mini-select">
+            <option value="">Tất cả</option>
+            <option value="2">2x Mirror</option>
+          </select>
+        </label>
+        <button type="button" id="btn-reset-filters" class="btn-link">Đặt lại</button>
       </div>
-      <div id="media-modal-body"></div>
+
+      <div class="workspace-body">
+        <main class="main-stage">
+          <!-- 4A. TRANG CHỦ EXPLORE -->
+          <section id="explore-stage" class="explore-stage">
+            <div id="explore-content" class="explore-content"></div>
+          </section>
+
+          <!-- 4B. THƯ VIỆN / BỘ SƯU TẬP / RIÊNG TƯ / THÙNG RÁC -->
+          <section id="library-stage" class="library-stage hidden">
+            <div id="subbar-library" class="subbar-row">
+              <div class="subbar-pills">
+                <button type="button" class="emv-pill active" data-lib-pill="folders">Thư mục</button>
+                <button type="button" class="emv-pill" data-lib-pill="recent">Gần đây</button>
+                <button type="button" class="emv-pill" data-lib-pill="favorites">Yêu thích</button>
+                <button type="button" id="btn-toggle-folder-tree" class="emv-pill-outline"></button>
+                <button type="button" id="btn-clear-recent-history" class="emv-pill-outline hidden">Xóa lịch sử</button>
+              </div>
+            </div>
+
+            <div id="subbar-collections" class="subbar-row hidden">
+              <div class="subbar-pills">
+                <button type="button" id="btn-back-playlists" class="emv-pill-outline hidden">← Danh sách phát</button>
+                <button type="button" class="emv-pill active" data-col-pill="playlists">Danh sách phát</button>
+                <button type="button" class="emv-pill" data-col-pill="tags">Thẻ (Tags)</button>
+                <button type="button" class="emv-pill" data-col-pill="untagged">Chưa gắn thẻ</button>
+              </div>
+              <div class="subbar-actions">
+                <button type="button" id="btn-new-playlist" class="emv-pill-outline">+ Playlist</button>
+                <button type="button" id="btn-new-tag" class="emv-pill-outline">+ Thẻ mới</button>
+              </div>
+            </div>
+
+            <div id="subbar-private" class="subbar-row hidden">
+              <div class="subbar-pills">
+                <button type="button" id="btn-toggle-private-tree" class="emv-pill-outline"></button>
+              </div>
+              <div class="subbar-actions">
+                <button type="button" id="btn-private-lock" class="btn btn-sm btn-primary hidden"></button>
+              </div>
+            </div>
+
+            <div id="subbar-trash" class="subbar-row trash-bar hidden">
+              <span>Các mục trong Thùng rác có thể khôi phục bất kỳ lúc nào trước khi dọn sạch.</span>
+              <div class="subbar-actions">
+                <button type="button" id="btn-restore-all-trash" class="btn btn-sm">Khôi phục tất cả</button>
+                <button type="button" id="btn-empty-trash" class="btn btn-sm btn-danger">Dọn sạch Thùng rác</button>
+              </div>
+            </div>
+
+            <div id="toolbar-normal" class="toolbar-row">
+              <div class="toolbar-left">
+                <div class="type-tabs">
+                  <button type="button" class="type-tab active" data-type="">Tất cả <span id="count-all" class="tab-count">0</span></button>
+                  <button type="button" class="type-tab" data-type="VIDEO">Video <span id="count-video" class="tab-count">0</span></button>
+                  <button type="button" class="type-tab" data-type="IMAGE">Ảnh <span id="count-image" class="tab-count">0</span></button>
+                </div>
+                <div class="quick-chips">
+                  <button type="button" class="qchip" data-qf="unwatched">Chưa xem</button>
+                  <button type="button" class="qchip" data-qf="untagged">Chưa gắn thẻ</button>
+                  <button type="button" class="qchip" data-qf="4k">4K</button>
+                  <button type="button" class="qchip" data-qf="mirror">2x Mirror</button>
+                </div>
+              </div>
+              <div class="toolbar-right">
+                <select id="sort-select" class="mini-select" aria-label="Sắp xếp">
+                  <option value="date:desc">Mới thêm trước</option>
+                  <option value="date:asc">Cũ nhất trước</option>
+                  <option value="name:asc">Tên A → Z</option>
+                  <option value="name:desc">Tên Z → A</option>
+                  <option value="size:desc">Dung lượng lớn nhất</option>
+                  <option value="size:asc">Dung lượng nhỏ nhất</option>
+                  <option value="duration:desc">Thời lượng dài nhất</option>
+                </select>
+                <div id="grid-density-group" class="seg-toggle">
+                  <button type="button" class="seg-btn" data-density="compact">S</button>
+                  <button type="button" class="seg-btn active" data-density="comfortable">M</button>
+                  <button type="button" class="seg-btn" data-density="large">L</button>
+                </div>
+                <div class="seg-toggle">
+                  <button type="button" id="btn-layout-grid" class="seg-btn active" aria-label="Dạng lưới"></button>
+                  <button type="button" id="btn-layout-list" class="seg-btn" aria-label="Dạng danh sách"></button>
+                </div>
+                <button type="button" id="btn-toggle-details" class="tb-icon-btn" title="Chi tiết &amp; Vị trí lưu" aria-label="Chi tiết"></button>
+              </div>
+            </div>
+
+            <div id="breadcrumb" class="breadcrumb"></div>
+            <div id="collections-playlists-view" class="collections-view hidden">
+              <div id="playlist-grid" class="playlist-album-grid"></div>
+            </div>
+            <div id="collections-tags-bar" class="collections-tags-bar hidden">
+              <div id="tag-pill-list" class="tag-pill-list"></div>
+            </div>
+
+            <div id="private-inline-lock" class="private-inline-lock hidden">
+              <div class="private-lock-card">
+                <div id="priv-lock-ico" class="private-lock-ico"></div>
+                <h2>Kho Riêng tư đang khóa</h2>
+                <p>Nhập mã PIN 6 số để mở khóa dữ liệu đã mã hóa riêng.</p>
+                <button type="button" id="btn-open-pin-inline" class="btn btn-primary">Mở bằng PIN 6 số</button>
+              </div>
+            </div>
+
+            <div id="library-split-body" class="library-split-body">
+              <aside id="library-tree-drawer" class="library-tree-drawer" aria-label="Cây thư mục">
+                <div class="tree-drawer-head">
+                  <span>Cây thư mục</span>
+                  <button type="button" id="btn-tree-new-folder" class="btn-mini-round" title="Tạo thư mục mới">+</button>
+                </div>
+                <div id="tree-list" class="tree-list"></div>
+              </aside>
+              <div class="library-content-col">
+                <div id="list-head" class="list-head"></div>
+                <div id="content-area" class="content-area"></div>
+              </div>
+            </div>
+
+            <div id="selection-bar" class="selection-bar hidden">
+              <button type="button" id="btn-sel-clear" class="btn-mini-round" title="Bỏ chọn">✕</button>
+              <span id="bulk-count" class="sel-count">0 đã chọn</span>
+              <div class="sel-actions">
+                <button type="button" id="btn-bulk-star" class="sel-btn">Yêu thích</button>
+                <button type="button" id="btn-bulk-tag" class="sel-btn">Thẻ</button>
+                <button type="button" id="btn-bulk-playlist" class="sel-btn">Playlist</button>
+                <button type="button" id="btn-bulk-move" class="sel-btn">Di chuyển</button>
+                <button type="button" id="btn-bulk-rename" class="sel-btn">Đổi tên</button>
+                <button type="button" id="btn-bulk-private" class="sel-btn">Riêng tư</button>
+                <button type="button" id="btn-bulk-restore" class="sel-btn hidden">Khôi phục</button>
+                <button type="button" id="btn-bulk-trash" class="sel-btn sel-danger">Xóa</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4C. HÒM GACHA CYBER ARMORY (GIỐNG PC) -->
+          <section id="gacha-stage" class="gacha-stage hidden">
+            <div id="gacha-shell" class="gacha-shell">
+              <div class="gacha-header">
+                <div class="gacha-title-wrap">
+                  <h2>Hòm Gacha</h2>
+                  <span class="gacha-sub">Phân hạng đa tiêu chí từ thư viện của bạn</span>
+                </div>
+                <div class="gacha-opts-wrap">
+                  <button type="button" id="btn-gacha-opts" class="btn btn-sm">Tùy chọn</button>
+                  <div id="gacha-opts-menu" class="gacha-opts-menu hidden">
+                    <label class="gacha-opt-row"><input type="checkbox" id="gacha-unwatched" /><span>Chỉ tệp chưa xem</span></label>
+                    <label class="gacha-opt-row"><input type="checkbox" id="chk-gacha-norepeat" /><span>Không trùng lặp (rút gọn bể)</span></label>
+                    <label class="gacha-opt-row"><input type="checkbox" id="chk-gacha-skip" /><span>Bỏ qua hiệu ứng quay</span></label>
+                    <div class="gacha-opt-sep"></div>
+                    <button type="button" id="btn-gacha-mute" class="gacha-opt-btn">Âm thanh: Đang bật</button>
+                    <button type="button" id="btn-gacha-reset-pool" class="gacha-opt-btn">Làm mới bể không trùng (0)</button>
+                    <button type="button" id="btn-gacha-reset-stats" class="gacha-opt-btn danger">Đặt lại thống kê</button>
+                    <button type="button" id="btn-gacha-clear-hist" class="gacha-opt-btn danger">Xóa lịch sử Gacha</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="gacha-controls-bar">
+                <select id="gacha-media-kind" class="mini-select">
+                  <option value="ALL">Ảnh &amp; Video</option>
+                  <option value="VIDEO">Chỉ Video</option>
+                  <option value="IMAGE">Chỉ Ảnh</option>
+                </select>
+                <div class="gacha-tag-wrap">
+                  <button type="button" id="btn-gacha-tags" class="mini-select gacha-tag-btn">Tất cả thẻ</button>
+                  <div id="gacha-tag-menu" class="gacha-tag-menu hidden">
+                    <div class="gacha-tag-menu-head">
+                      <span>Lọc theo thẻ</span>
+                      <button type="button" id="btn-gacha-tags-clear" class="btn-link">Bỏ chọn</button>
+                    </div>
+                    <div id="gacha-tag-list" class="gacha-tag-list"></div>
+                  </div>
+                </div>
+                <div id="gacha-pool-badge" class="gacha-pool-badge">Bể quay: 0 tệp</div>
+              </div>
+
+              <div id="gacha-viewport" class="gacha-viewport">
+                <div class="gacha-stage-spotlight" aria-hidden="true"></div>
+                <div class="gacha-needle" aria-hidden="true">
+                  <span class="gacha-needle-cap top"></span>
+                  <span class="gacha-needle-cap bot"></span>
+                </div>
+                <div id="gacha-track" class="gacha-track"></div>
+                <div id="gacha-idle-banner" class="gacha-idle-banner">Nhấn <strong>Space</strong> hoặc bấm <strong>Mở hòm</strong> để quay</div>
+              </div>
+
+              <div id="gacha-multi-stage" class="gacha-multi-stage hidden">
+                <div class="gacha-multi-bar">
+                  <div id="gacha-multi-summary" class="gacha-multi-summary"></div>
+                  <div class="gacha-multi-actions">
+                    <button type="button" id="btn-gacha-reveal-all" class="btn btn-sm btn-primary">Mở tất cả</button>
+                    <button type="button" id="btn-gacha-back-track" class="btn btn-sm">Quay về băng chuyền</button>
+                  </div>
+                </div>
+                <div id="gacha-multi-grid" class="gacha-multi-grid"></div>
+              </div>
+
+              <div class="gacha-spin-cta-row">
+                <div id="gacha-batch-switch" class="gacha-batch-switch">
+                  <button type="button" class="gacha-batch-btn active" data-batch="1">×1</button>
+                  <button type="button" class="gacha-batch-btn" data-batch="5">×5</button>
+                  <button type="button" class="gacha-batch-btn" data-batch="10">×10</button>
+                </div>
+                <button type="button" id="btn-gacha-spin" class="gacha-spin-cta">
+                  <span id="gacha-spin-label">MỞ HÒM NGAY</span>
+                  <kbd class="gacha-kbd">Space</kbd>
+                </button>
+              </div>
+
+              <div id="gacha-result" class="gacha-result hidden"></div>
+              <div id="gacha-stats" class="gacha-stats"></div>
+              <div class="gacha-hist-label">Lịch sử mở hòm gần đây</div>
+              <div id="gacha-history" class="gacha-history"></div>
+            </div>
+          </section>
+
+          <!-- 4D. CÀI ĐẶT & QUẢN TRỊ VIÊN -->
+          <section id="settings-stage" class="settings-stage hidden">
+            <nav class="settings-subnav" aria-label="Danh mục cài đặt">
+              <div class="st-group">Tài khoản &amp; Quản trị</div>
+              <button type="button" class="st-tab active" data-st-tab="account">Tài khoản &amp; Phiên</button>
+              <button type="button" id="st-tab-admin" class="st-tab hidden" data-st-tab="admin">Quản trị viên</button>
+              <div class="st-group">Giao diện &amp; Phát media</div>
+              <button type="button" class="st-tab" data-st-tab="appearance">Giao diện Liquid Glass</button>
+              <button type="button" class="st-tab" data-st-tab="playback">Phát Video &amp; Bộ đệm</button>
+              <div class="st-group">Bảo mật &amp; Hệ thống</div>
+              <button type="button" class="st-tab" data-st-tab="security">Bảo mật &amp; Riêng tư</button>
+              <button type="button" class="st-tab" data-st-tab="shortcuts">Phím tắt &amp; Hướng dẫn</button>
+            </nav>
+            <div class="settings-main">
+              <h2 id="st-title" class="st-title">Tài khoản &amp; Phiên</h2>
+              <div id="st-body" class="st-body"></div>
+            </div>
+          </section>
+        </main>
+
+        <aside id="details-panel" class="details-panel hidden"></aside>
+      </div>
     </div>
   </div>
 
-  <!-- 5. MODAL PIN 6 SỐ (KHO RIÊNG TƯ) -->
+  <!-- 5. TRÌNH PHÁT VIDEO WATCH STAGE -->
+  <div id="player-modal" class="yt-watch-page hidden">
+    <div class="yt-watch-shell">
+      <div class="yt-watch-topbar">
+        <div class="yt-topbar-left">
+          <button type="button" id="btn-back-player" class="btn btn-sm">← Thư viện</button>
+          <span id="player-top-label" class="yt-topbar-path">Đang phát</span>
+          <span id="player-meta-badge" class="badge">DIRECT 206</span>
+        </div>
+        <div class="yt-topbar-right">
+          <button type="button" id="btn-yt-mini" class="btn btn-sm" title="Thu nhỏ góc màn hình (I)">Mini-Player</button>
+          <button type="button" id="btn-os-pip" class="btn btn-sm">PiP</button>
+          <button type="button" id="btn-yt-theater" class="btn btn-sm" title="Rạp chiếu phim (T)">Rạp</button>
+          <button type="button" id="btn-yt-fs" class="btn btn-sm" title="Toàn màn hình (F)">Full</button>
+          <button type="button" class="hdr-pill-btn" data-glass-trigger="1" title="Liquid Glass">Kính</button>
+        </div>
+      </div>
+
+      <div class="yt-watch-scroll">
+        <div id="yt-watch-grid" class="yt-watch-grid">
+          <div class="yt-main-col">
+            <div id="video-stage" class="video-stage">
+              <div id="video-stage-slot" class="video-stage-slot">
+                <video id="main-video" controls playsinline></video>
+              </div>
+              <div id="yt-ab-overlay" class="yt-ab-overlay hidden"></div>
+              <button type="button" id="btn-prev-video" class="stage-nav-btn stage-prev" aria-label="Video trước">‹</button>
+              <button type="button" id="btn-next-video" class="stage-nav-btn stage-next" aria-label="Video tiếp theo">›</button>
+            </div>
+
+            <h2 id="player-title" class="yt-video-title">Video</h2>
+            <div class="yt-action-bar">
+              <div class="yt-action-pills">
+                <button type="button" id="btn-yt-fav" class="btn btn-sm">Yêu thích</button>
+                <button type="button" id="btn-yt-bookmark" class="btn btn-sm">Gắn mốc (B)</button>
+                <button type="button" id="btn-yt-abloop" class="btn btn-sm">Lặp A–B</button>
+                <button type="button" id="btn-yt-tags" class="btn btn-sm">Thẻ</button>
+                <button type="button" id="btn-yt-playlist" class="btn btn-sm">Playlist</button>
+                <button type="button" id="btn-yt-priv" class="btn btn-sm hidden">Riêng tư</button>
+                <button type="button" id="btn-yt-download" class="btn btn-sm">Tải gốc</button>
+              </div>
+              <div class="yt-speed-row">
+                <div id="sg-speed-pills" class="sg-speed-pills">
+                  <button type="button" class="sg-pill" data-speed="0.75">0.75x</button>
+                  <button type="button" class="sg-pill active" data-speed="1">1x</button>
+                  <button type="button" class="sg-pill" data-speed="1.25">1.25x</button>
+                  <button type="button" class="sg-pill" data-speed="1.5">1.5x</button>
+                  <button type="button" class="sg-pill" data-speed="2">2x</button>
+                </div>
+                <button type="button" id="btn-loop-video" class="btn btn-sm">Tắt</button>
+              </div>
+            </div>
+            <div id="yt-bookmarks-bar" class="yt-bookmarks-bar hidden"></div>
+            <div id="player-side-panel" class="yt-info-card"></div>
+          </div>
+
+          <aside class="yt-upnext-col">
+            <div class="yt-upnext-head">
+              <strong>Tiếp theo</strong>
+              <div class="yt-upnext-actions">
+                <button type="button" id="btn-queue-shuffle" class="btn btn-sm" title="Xáo trộn">Trộn</button>
+                <button type="button" id="btn-queue-repeat" class="btn btn-sm" title="Lặp danh sách">Lặp</button>
+                <label class="autoplay-lbl"><input type="checkbox" id="chk-autoplay-next" checked /><span>Tự phát</span></label>
+              </div>
+            </div>
+            <input id="upnext-filter" class="input" type="text" placeholder="Lọc video tiếp theo..." />
+            <div id="yt-upnext-list" class="yt-upnext-list"></div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MINI-PLAYER GÓC DƯỚI PHẢI -->
+  <div id="yt-mini-player" class="yt-mini-player hidden">
+    <div id="yt-mini-stage-slot" class="yt-mini-stage-slot"></div>
+    <div class="yt-mini-bar">
+      <div id="yt-mini-title" class="yt-mini-title">Video</div>
+      <div class="yt-mini-btns">
+        <button type="button" id="btn-mini-prev" class="btn-mini-round" title="Trước">‹</button>
+        <button type="button" id="btn-mini-next" class="btn-mini-round" title="Sau">›</button>
+        <button type="button" id="btn-mini-expand" class="btn-mini-round" title="Mở lớn">↗</button>
+        <button type="button" id="btn-mini-close" class="btn-mini-round" title="Đóng">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. TRÌNH XEM ẢNH FULL-VIEWPORT LIGHTBOX -->
+  <div id="lightbox-modal" class="yt-watch-page hidden">
+    <div class="yt-watch-shell">
+      <div class="yt-watch-topbar">
+        <div class="yt-topbar-left">
+          <button type="button" id="btn-close-lightbox" class="btn btn-sm">← Đóng</button>
+          <span id="lightbox-title" class="yt-topbar-path">Ảnh</span>
+        </div>
+        <div class="yt-topbar-right">
+          <button type="button" id="btn-lb-rotate" class="btn btn-sm" title="Xoay 90° (R)">90°</button>
+          <button type="button" id="btn-lb-flip" class="btn btn-sm">Lật</button>
+          <button type="button" id="btn-lb-reset" class="btn btn-sm" title="1:1 (0)">1:1</button>
+          <div id="lb-slideshow-pills" class="sg-speed-pills">
+            <button type="button" class="sg-pill active" data-sec="0">Tắt</button>
+            <button type="button" class="sg-pill" data-sec="3">3s</button>
+            <button type="button" class="sg-pill" data-sec="5">5s</button>
+          </div>
+          <button type="button" id="btn-lb-filmstrip" class="btn btn-sm" title="Thanh ảnh (G)">Dải ảnh</button>
+          <button type="button" id="btn-lb-fav" class="btn btn-sm">Yêu thích</button>
+          <button type="button" id="btn-lb-info" class="btn btn-sm">Chi tiết</button>
+          <button type="button" id="btn-lb-download" class="btn btn-sm">Tải gốc</button>
+          <button type="button" id="btn-lb-fs" class="btn btn-sm">Full</button>
+          <button type="button" class="hdr-pill-btn" data-glass-trigger="1">Kính</button>
+        </div>
+      </div>
+      <div class="lb-body">
+        <div id="lightbox-stage" class="lightbox-stage">
+          <img id="lightbox-img" alt="Preview" draggable="false" />
+          <div id="lightbox-spinner" class="lb-spinner hidden">Đang tải &amp; giải mã ảnh...</div>
+          <button type="button" id="btn-prev-image" class="stage-nav-btn stage-prev">‹</button>
+          <button type="button" id="btn-next-image" class="stage-nav-btn stage-next">›</button>
+          <div id="lightbox-filmstrip" class="lb-strip hidden"></div>
+        </div>
+        <aside id="lightbox-side-panel" class="details-panel hidden"></aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. MODAL PIN 6 SỐ (KHO RIÊNG TƯ) -->
   <div id="pin-modal" class="modal-bg hidden" role="dialog" aria-modal="true">
-    <div class="glass-card modal-card" style="max-width:390px;text-align:center">
+    <div class="modal-card" style="max-width:390px;text-align:center">
       <h3 style="margin:0 0 6px">Mở Kho Riêng tư</h3>
-      <p id="pin-modal-desc" style="margin:0 0 8px;font-size:12.5px;color:var(--muted)">Nhập mã PIN 6 số (giải mã 100% trên trình duyệt).</p>
+      <p id="pin-modal-desc" style="margin:0 0 12px;font-size:12.5px;color:var(--muted)">Nhập mã PIN 6 số</p>
       <div id="pin-host"></div>
       <div id="legacy-pass-wrap" class="hidden" style="margin:10px 0">
         <input id="legacy-pass-input" class="input" type="password" placeholder="Mật khẩu Riêng tư cũ (≥ 8 ký tự)" />
       </div>
       <div id="pin-error" class="auth-err hidden" style="margin-top:8px"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <div class="modal-actions">
         <button id="btn-pin-cancel" type="button" class="btn btn-sm">Hủy</button>
         <button id="btn-pin-submit" type="button" class="btn btn-sm btn-primary hidden">Mở khóa</button>
       </div>
     </div>
   </div>
 
-  <!-- 6. MODAL PHÂN QUYỀN CHI TIẾT ADMIN -->
-  <div id="perm-modal" class="modal-bg hidden" role="dialog" aria-modal="true">
-    <div class="glass-card modal-card">
-      <div class="panel-head">
-        <strong id="perm-modal-title">Phân quyền chi tiết</strong>
-        <button id="btn-perm-close" type="button" class="btn btn-sm">Đóng</button>
-      </div>
-      <div id="perm-modal-body" class="stack"></div>
+  <!-- 8. MÀN HÌNH KHÓA TOÀN WEB (APP LOCK PIN 6 SỐ) -->
+  <div id="app-lock-overlay" class="modal-bg hidden" role="dialog" aria-modal="true">
+    <div class="modal-card" style="max-width:390px;text-align:center">
+      <img class="auth-logo" src="./assets/vault-logo.webp" width="52" height="52" alt="EMV" style="margin-bottom:10px" />
+      <h3 style="margin:0 0 6px">Ứng dụng đang khóa</h3>
+      <p style="margin:0 0 12px;font-size:12.5px;color:var(--muted)">Nhập mã PIN 6 số để tiếp tục</p>
+      <div id="applock-pin-host"></div>
+      <div id="applock-error" class="auth-err hidden" style="margin-top:8px"></div>
     </div>
   </div>
 
+  <!-- 9. MODAL NHẬP NHANH / XÁC NHẬN / CHỌN THẺ & PLAYLIST / ĐỔI TÊN HÀNG LOẠT / PHÂN QUYỀN -->
+  <div id="generic-modal" class="modal-bg hidden" role="dialog" aria-modal="true">
+    <div id="generic-modal-card" class="modal-card" style="max-width:460px">
+      <div class="panel-head">
+        <strong id="generic-modal-title">Thông báo</strong>
+        <button id="btn-generic-close" type="button" class="btn-mini-round">✕</button>
+      </div>
+      <div id="generic-modal-body" class="stack"></div>
+      <div id="generic-modal-foot" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- 10. POPOVER LIQUID GLASS -->
+  <div id="glass-popover" class="glass-popover hidden" role="dialog" aria-label="Tùy chỉnh Liquid Glass">
+    <div class="gp-head">
+      <strong>Liquid Glass</strong>
+      <div class="seg-toggle">
+        <button type="button" class="seg-btn" data-gp-mode="light">Sáng</button>
+        <button type="button" class="seg-btn" data-gp-mode="dark">Tối</button>
+        <button type="button" class="seg-btn" data-gp-mode="system">Hệ thống</button>
+      </div>
+    </div>
+    <div class="gp-block">
+      <div class="gp-label">Màu nhấn</div>
+      <div class="gp-swatches">
+        <button type="button" class="gp-swatch" data-gp-accent="orchid" title="Orchid"></button>
+        <button type="button" class="gp-swatch" data-gp-accent="ocean" title="Ocean Blue"></button>
+        <button type="button" class="gp-swatch" data-gp-accent="rose" title="Rose"></button>
+        <button type="button" class="gp-swatch" data-gp-accent="emerald" title="Emerald"></button>
+      </div>
+    </div>
+    <div class="gp-block">
+      <div class="gp-slider-head">
+        <span>Độ trong suốt</span>
+        <strong id="gp-opacity-val">45% · Kính nổi 3D</strong>
+      </div>
+      <input id="gp-opacity-slider" class="gp-range" type="range" min="0" max="100" value="45" />
+    </div>
+    <div id="gp-gpu-note" class="gp-gpu-note">Kính nổi 3D: Chữ &amp; thẻ nét căng, 0 blur trên card lưới</div>
+  </div>
+
+  <div id="ctx-menu" class="pop-menu ctx-menu hidden"></div>
   <div id="toast" class="toast hidden"></div>
 </body>
 </html>
