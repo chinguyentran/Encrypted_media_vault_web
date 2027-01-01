@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark" data-accent="rose">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Encrypted Media Vault — Web Cloud &amp; Admin</title>
+  <link rel="stylesheet" href="./styles/app.css" />
+  <script src="./vendor/argon2.umd.min.js" defer></script>
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <!-- 1. MÀN HÌNH ĐĂNG NHẬP -->
+  <section id="login-view" class="auth-wrap">
+    <div class="glass-card auth-card">
+      <div class="brand-dot">EMV</div>
+      <h1 class="auth-title">Encrypted Media Vault</h1>
+      <p class="auth-sub">Zero-Knowledge Web Vault &amp; Control Plane.<br/>Video &amp; ảnh giải mã trực tiếp trên trình duyệt — 0 byte đi qua Vercel.</p>
+      <div id="auth-error" class="auth-err hidden"></div>
+      <div style="text-align:left">
+        <label for="invite-input" style="font-size:11.5px;color:var(--muted);display:block;margin-bottom:4px">Mã mời (chỉ cần nếu Admin bật chế độ Invite-Only)</label>
+        <input id="invite-input" class="input" type="text" placeholder="EMV-XXXXXXXX (tùy chọn)" />
+      </div>
+      <button id="btn-google-login" type="button" class="btn btn-primary" style="width:100%;padding:11px">Tiếp tục với Google</button>
+      <p style="margin:0;font-size:11px;color:var(--muted)">OAuth 2.0 + PKCE (S256) · HTTP 206 Service Worker Streaming</p>
+    </div>
+  </section>
+
+  <!-- 2. TRẠNG THÁI CHỜ DUYỆT -->
+  <section id="pending-view" class="auth-wrap hidden">
+    <div class="glass-card auth-card">
+      <div class="brand-dot">⏳</div>
+      <h2 class="auth-title">Tài khoản đang chờ duyệt</h2>
+      <p class="auth-sub">Admin cần phê duyệt tài khoản của bạn trước khi truy cập kho dữ liệu. Vui lòng thử tải lại sau.</p>
+      <button id="btn-pending-logout" type="button" class="btn">Đăng xuất</button>
+    </div>
+  </section>
+
+  <!-- 3. KHÔNG GIAN CHÍNH -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <div class="sb-logo">EMV</div>
+        <div>
+          <div style="font-weight:800;font-size:14px">Media Vault</div>
+          <div style="font-size:10.5px;color:var(--muted)">Web Zero-Knowledge</div>
+        </div>
+      </div>
+      <nav class="sb-nav">
+        <button type="button" class="nav-btn active" data-view="library">🗂 <span class="lbl">Thư viện</span></button>
+        <button type="button" class="nav-btn" data-view="private">🔒 <span class="lbl">Riêng tư</span></button>
+        <button type="button" class="nav-btn" data-view="gacha">🎁 <span class="lbl">Hòm Gacha</span></button>
+        <button type="button" class="nav-btn" data-view="account">👤 <span class="lbl">Tài khoản</span></button>
+        <button type="button" id="nav-admin" class="nav-btn hidden" data-view="admin">🛡 <span class="lbl">Quản trị viên</span></button>
+      </nav>
+      <button id="sb-profile-btn" type="button" class="sb-profile">
+        <div id="sb-avatar" class="avatar">U</div>
+        <div class="sb-meta" style="min-width:0">
+          <div id="sb-name" style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">User</div>
+          <div id="sb-role" style="font-size:10.5px;color:var(--muted)">USER</div>
+        </div>
+      </button>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h2 id="view-title" class="topbar-title">Thư viện</h2>
+          <span id="catalog-status" class="badge">Đang đồng bộ...</span>
+        </div>
+        <div class="topbar-tools">
+          <input id="search-box" class="input" style="width:190px;padding:6px 11px" type="text" placeholder="Tìm tệp..." />
+          <button id="btn-sync-catalog" type="button" class="btn btn-sm">🔄 Làm mới</button>
+          <button id="btn-theme-toggle" type="button" class="btn btn-sm">🌙</button>
+        </div>
+      </header>
+      <main id="main-content" class="content"></main>
+    </div>
+  </div>
+
+  <!-- 4. MODAL TRÌNH PHÁT / XEM ẢNH -->
+  <div id="media-modal" class="modal-bg hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card player-card">
+      <div class="panel-head">
+        <strong id="media-modal-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Đang phát</strong>
+        <button id="btn-close-media" type="button" class="btn btn-sm">Đóng</button>
+      </div>
+      <div id="media-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 5. MODAL PIN 6 SỐ (KHO RIÊNG TƯ) -->
+  <div id="pin-modal" class="modal-bg hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card" style="max-width:390px;text-align:center">
+      <h3 style="margin:0 0 6px">Mở Kho Riêng tư</h3>
+      <p id="pin-modal-desc" style="margin:0 0 8px;font-size:12.5px;color:var(--muted)">Nhập mã PIN 6 số (giải mã 100% trên trình duyệt).</p>
+      <div id="pin-host"></div>
+      <div id="legacy-pass-wrap" class="hidden" style="margin:10px 0">
+        <input id="legacy-pass-input" class="input" type="password" placeholder="Mật khẩu Riêng tư cũ (≥ 8 ký tự)" />
+      </div>
+      <div id="pin-error" class="auth-err hidden" style="margin-top:8px"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+        <button id="btn-pin-cancel" type="button" class="btn btn-sm">Hủy</button>
+        <button id="btn-pin-submit" type="button" class="btn btn-sm btn-primary hidden">Mở khóa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. MODAL PHÂN QUYỀN CHI TIẾT ADMIN -->
+  <div id="perm-modal" class="modal-bg hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <div class="panel-head">
+        <strong id="perm-modal-title">Phân quyền chi tiết</strong>
+        <button id="btn-perm-close" type="button" class="btn btn-sm">Đóng</button>
+      </div>
+      <div id="perm-modal-body" class="stack"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+</body>
+</html>
